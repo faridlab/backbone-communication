@@ -1,0 +1,58 @@
+# =============================================================================
+# Message Hooks - message kinds, their payloads and the context reference
+# =============================================================================
+# Declarative spec of what a message may carry beside its body:
+#   - kind: text | card | menu | menu_reply | multi_item | quick_replies (default text)
+#   - payload: the structured content of a non-text kind, one shape per kind
+#   - context_ref_type + context_ref_id: the business object the message is about
+# The shapes and limits live in src/domain/entity/message_content.rs (pure, no I/O) so a
+# composing service that writes messages with its own SQL validates with the same code.
+# The coarse rules below also hold as database CHECKs, so a raw-SQL writer cannot store a
+# text message with a payload, a rich message without one, or half a context reference.
+# Proven by tests/message_content_cases.rs and tests/integrity_probes.rs.
+
+module: communication
+version: 2
+
+rules:
+  - id: MK1
+    name: text_message_has_no_payload
+    entity: Message
+    when: [create, update]
+    assert: "kind != 'text' || payload == null"
+    error_code: payload_not_allowed
+    justification: "A text message is its body; a payload on it would be content no reader draws."
+
+  - id: MK2
+    name: rich_message_has_payload
+    entity: Message
+    when: [create, update]
+    assert: "kind == 'text' || payload != null"
+    error_code: payload_required
+    justification: "Every kind but text is drawn from its payload; the body is only its readable fallback."
+
+  - id: MK3
+    name: context_ref_is_whole
+    entity: Message
+    when: [create, update]
+    assert: "(context_ref_type == null) == (context_ref_id == null)"
+    error_code: context_ref_incomplete
+    justification: "A type without an id (or an id without a type) names no object, so a rule keyed on the object could not find it."
+
+  - id: MK4
+    name: payload_has_the_shape_of_its_kind
+    entity: Message
+    when: writing
+    assert: "payload parses as the shape its kind declares and keeps that shape's limits (menu: 1 to 10 sections, 1 to 10 options in all, unique option ids; multi_item: 1 to 10 sections, 1 to 30 items in all; quick_replies: 1 to 3 replies with unique ids)"
+    error_code: payload_invalid
+    enforced_by: "src/domain/entity/message_content.rs::validate_payload, src/application/service/communication_write_service.rs::send_outbound_content, migrations/20260909113003_add_message_kind_payload_context.up.sql::ck_messages_payload_is_object"
+    justification: "PARTLY: the validated send checks the full shape before it writes, and validate_payload is public so a composing service that writes its own SQL calls the same check. The database holds only the coarse form (a JSON object, at most 32 KiB); the generic CRUD routes check MK1 to MK3 but not the shape."
+
+  - id: MK5
+    name: menu_reply_answers_a_menu_of_its_thread
+    entity: Message
+    when: writing
+    assert: "a menu_reply names a live menu message of the same thread and one of that menu's option ids"
+    error_code: menu_not_found
+    enforced_by: "src/application/service/communication_write_service.rs::send_outbound_content"
+    justification: "PARTLY: holds on the validated send, which reads the menu before it writes. The database cannot see inside the payload, so a raw-SQL writer must make the same check."
