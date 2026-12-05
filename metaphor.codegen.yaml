@@ -25,9 +25,16 @@ user_owned:
   # hand-authored logic, not schema-derived emission).
   - "migrations/20260909112958_strip_tenancy.up.sql"
   - "migrations/20260909112958_strip_tenancy.down.sql"
+  # Hand-authored migration adding the message kind, payload and context reference columns (the
+  # generator emits a new entity's create-table, not the added columns of an existing one).
+  - "migrations/20260909113003_add_message_kind_payload_context.up.sql"
+  - "migrations/20260909113003_add_message_kind_payload_context.down.sql"
+  # The message kinds' payload shapes and their validation (pure domain code, no I/O).
+  - "src/domain/entity/message_content.rs"
   - "tests/communication_golden_cases.rs"
   - "tests/communication_support_seam.rs"
   - "tests/integrity_probes.rs"
+  - "tests/message_content_cases.rs"
   - "scripts/**"
   # Hand-authored behavior (services + their HTTP surface). Examples:
   # - "src/application/service/onboarding_service.rs"
