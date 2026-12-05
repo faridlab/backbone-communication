@@ -9,5 +9,5 @@ pub use communication_events::{
 };
 pub use communication_ports::{ChannelAck, ChannelPort, ChannelRejected, OutboundSend};
 pub use communication_write_service::{
-    CommError, CommunicationWriteService, InboundMessage, InboundOutcome,
+    CommError, CommunicationWriteService, InboundMessage, InboundOutcome, OutboundContent,
 };

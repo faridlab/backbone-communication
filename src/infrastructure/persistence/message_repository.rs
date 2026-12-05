@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use backbone_orm::org_scope;
 
-use crate::domain::entity::Message;
+use crate::domain::entity::{ContextRef, Message, MessageKind};
 
 /// Table name for Message entities
 pub const TABLE_NAME: &str = "communication.messages";
@@ -66,12 +66,16 @@ pub struct NewInboundMessageRow<'a> {
 
 /// The exact row an outbound-message queue writes. `direction`/`status` are the literals
 /// `'outbound'`/`'queued'`; the provider's id arrives later via [`MessageRepository::mark_sent`].
+/// `payload` is already checked against `kind` by the caller (`validate_payload`).
 pub struct NewOutboundMessageRow<'a> {
     pub id: Uuid,
     pub thread_id: Uuid,
     pub channel: &'a str,
     pub address_to: &'a str,
     pub body: &'a str,
+    pub kind: MessageKind,
+    pub payload: Option<&'a serde_json::Value>,
+    pub context_ref: Option<&'a ContextRef>,
 }
 
 /// Hand-written Message SQL. Lives here (not in the write service) per the module's 4-layer rule:
@@ -163,13 +167,41 @@ impl MessageRepository {
             pool,
             sqlx::query(
                 r#"INSERT INTO communication.messages
-                     (id, thread_id, direction, channel, address_to, body, status, occurred_at)
-                   VALUES ($1,$2,'outbound'::direction,$3::channel,$4,$5,'queued'::message_status, now())"#,
+                     (id, thread_id, direction, channel, address_to, body, kind, payload,
+                      context_ref_type, context_ref_id, status, occurred_at)
+                   VALUES ($1,$2,'outbound'::direction,$3::channel,$4,$5,$6,$7,$8,$9,
+                           'queued'::message_status, now())"#,
             )
-            .bind(m.id).bind(m.thread_id).bind(m.channel).bind(m.address_to).bind(m.body),
+            .bind(m.id).bind(m.thread_id).bind(m.channel).bind(m.address_to).bind(m.body)
+            .bind(m.kind).bind(m.payload)
+            .bind(m.context_ref.map(|c| c.ref_type.as_str()))
+            .bind(m.context_ref.map(|c| c.id)),
         )
         .await?;
         Ok(())
+    }
+
+    /// The stored payload of the live `menu` message `menu_id` in `thread_id`, or `None` when the
+    /// thread has no such message (another thread's, deleted, or not a menu). What a `menu_reply`
+    /// is checked against. Same connection discipline as [`Self::insert_outbound`].
+    pub async fn find_menu_payload(
+        &self,
+        pool: &PgPool,
+        thread_id: Uuid,
+        menu_id: Uuid,
+    ) -> Result<Option<serde_json::Value>, sqlx::Error> {
+        let row = org_scope::fetch_optional_row_scoped(
+            pool,
+            sqlx::query(
+                r#"SELECT payload FROM communication.messages
+                   WHERE id=$1 AND thread_id=$2 AND kind='menu'::message_kind
+                     AND payload IS NOT NULL AND (metadata->>'deleted_at') IS NULL"#,
+            )
+            .bind(menu_id)
+            .bind(thread_id),
+        )
+        .await?;
+        row.map(|r| r.try_get("payload")).transpose()
     }
 
     /// Record a provider acceptance, stamping the provider's own id. Same connection discipline as

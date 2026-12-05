@@ -19,6 +19,11 @@ use backbone_orm::org_scope;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::domain::entity::message_content::{
+    check_menu_reply, validate_payload, ContextRef, ContextRefError, MenuReplyPayload, MessagePayload,
+    PayloadError,
+};
+use crate::domain::entity::MessageKind;
 use crate::infrastructure::persistence::{
     MessageRepository, NewInboundMessageRow, NewOutboundMessageRow, NewRoutedThreadRow,
     NewThreadRow, ThreadRepository,
@@ -39,6 +44,13 @@ pub enum CommError {
     InvalidState(&'static str),
     #[error("channel rejected: {0}")]
     ChannelRejected(String),
+    /// The payload does not fit the message's kind (rules MK1, MK2, MK4, MK5);
+    /// [`PayloadError::code`] is the stable error code.
+    #[error("invalid payload: {0}")]
+    Payload(#[from] PayloadError),
+    /// The context reference is incomplete or malformed (rule MK3).
+    #[error("invalid context reference: {0}")]
+    ContextRef(#[from] ContextRefError),
     /// The durable routing event's outbox mirror row is company-keyed (the outbox table mirrors
     /// the framework-owned shape, whose fence this module does not own), but no org scope
     /// carrying a company node was bound on this task. Fails closed rather than guessing a key.
@@ -59,6 +71,52 @@ pub struct InboundMessage {
     pub external_ref: Option<String>,
     pub subject_type: Option<String>,
     pub subject_id: Option<Uuid>,
+}
+
+/// What an outbound message says: its body, its kind with the kind's payload, and the business
+/// object it is about. [`OutboundContent::text`] is the plain message every sender had before
+/// kinds existed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutboundContent {
+    /// The text of a text message; the readable fallback (preview, notification, a channel that
+    /// cannot draw the kind) of every other kind. Never empty.
+    pub body: String,
+    /// What the message is.
+    pub kind: MessageKind,
+    /// The kind's payload (absent for text), checked by `validate_payload` before anything is
+    /// written.
+    pub payload: Option<serde_json::Value>,
+    /// The business object the message is about.
+    pub context_ref: Option<ContextRef>,
+}
+
+impl OutboundContent {
+    /// A plain text message.
+    pub fn text(body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            kind: MessageKind::Text,
+            payload: None,
+            context_ref: None,
+        }
+    }
+
+    /// A message of `kind` with its payload and fallback body.
+    pub fn rich(body: impl Into<String>, kind: MessageKind, payload: serde_json::Value) -> Self {
+        Self {
+            body: body.into(),
+            kind,
+            payload: Some(payload),
+            context_ref: None,
+        }
+    }
+
+    /// The same message, about `context`.
+    #[must_use]
+    pub fn about(mut self, context: ContextRef) -> Self {
+        self.context_ref = Some(context);
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -255,9 +313,10 @@ impl CommunicationWriteService {
         Ok(())
     }
 
-    /// Send a message out through the channel provider. Records a `queued` message, drives the
+    /// Send a text message out through the channel provider. Records a `queued` message, drives the
     /// `ChannelPort`, then marks it `sent` (+ provider id) or `failed`. Publishes `MessageFailed` on
-    /// rejection so a consumer can react.
+    /// rejection so a consumer can react. Shorthand for [`Self::send_outbound_content`] with
+    /// [`OutboundContent::text`].
     pub async fn send_outbound(
         &self,
         thread_id: Uuid,
@@ -266,9 +325,45 @@ impl CommunicationWriteService {
         port: &dyn ChannelPort,
         events: &dyn CommunicationEventSink,
     ) -> Result<Uuid, CommError> {
+        self.send_outbound_content(thread_id, address_to, OutboundContent::text(body), port, events)
+            .await
+    }
+
+    /// Send a message of any kind out through the channel provider, as [`Self::send_outbound`]
+    /// does for text. Before anything is written the payload is checked against the kind
+    /// (`validate_payload`, rules MK1, MK2, MK4), and a `menu_reply` must answer a live menu of
+    /// the same thread with one of its options (rule MK5). The stored payload is the checked
+    /// shape with its defaults filled in. The channel provider gets the body: the readable
+    /// fallback of every kind.
+    pub async fn send_outbound_content(
+        &self,
+        thread_id: Uuid,
+        address_to: String,
+        content: OutboundContent,
+        port: &dyn ChannelPort,
+        events: &dyn CommunicationEventSink,
+    ) -> Result<Uuid, CommError> {
+        let OutboundContent {
+            body,
+            kind,
+            payload,
+            context_ref,
+        } = content;
         if body.is_empty() {
             return Err(CommError::Invalid("outbound message needs a body".into()));
         }
+        let typed = validate_payload(kind, payload.as_ref())?;
+        if let Some(context) = &context_ref {
+            ContextRef::new(context.ref_type.as_str(), context.id)?;
+        }
+        if let Some(MessagePayload::MenuReply(reply)) = &typed {
+            self.ensure_menu_reply(thread_id, reply).await?;
+        }
+        let stored = typed
+            .as_ref()
+            .map(MessagePayload::to_json)
+            .transpose()
+            .map_err(|e| CommError::Invalid(format!("payload: {e}")))?;
         // Identified by thread id alone. Under a composing service's row fence (RLS) the scope
         // bound on the request connection limits what is visible; with no fence mounted, this
         // is a plain read.
@@ -292,6 +387,9 @@ impl CommunicationWriteService {
                     channel: &channel,
                     address_to: &address_to,
                     body: &body,
+                    kind,
+                    payload: stored.as_ref(),
+                    context_ref: context_ref.as_ref(),
                 },
             )
             .await?;
@@ -354,6 +452,25 @@ impl CommunicationWriteService {
     }
 
     /// Close a thread (no further sends).
+    /// Rule MK5: the menu a `menu_reply` names is a live menu message of `thread_id`, still
+    /// taking replies, with the chosen option.
+    async fn ensure_menu_reply(
+        &self,
+        thread_id: Uuid,
+        reply: &MenuReplyPayload,
+    ) -> Result<(), CommError> {
+        let stored = self
+            .messages
+            .find_menu_payload(&self.pool, thread_id, reply.menu_message_id)
+            .await?
+            .ok_or(PayloadError::MenuNotFound(reply.menu_message_id))?;
+        let Some(MessagePayload::Menu(menu)) = validate_payload(MessageKind::Menu, Some(&stored))? else {
+            return Err(PayloadError::MenuNotFound(reply.menu_message_id).into());
+        };
+        check_menu_reply(reply, &menu, chrono::Utc::now())?;
+        Ok(())
+    }
+
     pub async fn close_thread(&self, thread_id: Uuid) -> Result<(), CommError> {
         // Identified by thread id alone; under a composing service's row fence the scope bound
         // on the request connection limits what is visible.
