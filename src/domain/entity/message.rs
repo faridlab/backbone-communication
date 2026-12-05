@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::Direction;
 use super::Channel;
+use super::MessageKind;
 use super::MessageStatus;
 use super::AuditMetadata;
 
@@ -59,6 +60,10 @@ pub struct Message {
     pub address_from: Option<String>,
     pub address_to: Option<String>,
     pub body: String,
+    pub kind: MessageKind,
+    pub payload: Option<serde_json::Value>,
+    pub context_ref_type: Option<String>,
+    pub context_ref_id: Option<Uuid>,
     pub status: MessageStatus,
     pub failure_reason: Option<String>,
     pub occurred_at: DateTime<Utc>,
@@ -74,7 +79,7 @@ impl Message {
     }
 
     /// Create a new Message with required fields
-    pub fn new(thread_id: Uuid, direction: Direction, channel: Channel, body: String, status: MessageStatus, occurred_at: DateTime<Utc>) -> Self {
+    pub fn new(thread_id: Uuid, direction: Direction, channel: Channel, body: String, kind: MessageKind, status: MessageStatus, occurred_at: DateTime<Utc>) -> Self {
         Self {
             id: Uuid::new_v4(),
             thread_id,
@@ -84,6 +89,10 @@ impl Message {
             address_from: None,
             address_to: None,
             body,
+            kind,
+            payload: None,
+            context_ref_type: None,
+            context_ref_id: None,
             status,
             failure_reason: None,
             occurred_at,
@@ -169,6 +178,24 @@ impl Message {
         self
     }
 
+    /// Set the payload field (chainable)
+    pub fn with_payload(mut self, value: serde_json::Value) -> Self {
+        self.payload = Some(value);
+        self
+    }
+
+    /// Set the context_ref_type field (chainable)
+    pub fn with_context_ref_type(mut self, value: String) -> Self {
+        self.context_ref_type = Some(value);
+        self
+    }
+
+    /// Set the context_ref_id field (chainable)
+    pub fn with_context_ref_id(mut self, value: Uuid) -> Self {
+        self.context_ref_id = Some(value);
+        self
+    }
+
     /// Set the failure_reason field (chainable)
     pub fn with_failure_reason(mut self, value: String) -> Self {
         self.failure_reason = Some(value);
@@ -203,6 +230,18 @@ impl Message {
                 }
                 "body" => {
                     if let Ok(v) = serde_json::from_value(value) { self.body = v; }
+                }
+                "kind" => {
+                    if let Ok(v) = serde_json::from_value(value) { self.kind = v; }
+                }
+                "payload" => {
+                    if let Ok(v) = serde_json::from_value(value) { self.payload = v; }
+                }
+                "context_ref_type" => {
+                    if let Ok(v) = serde_json::from_value(value) { self.context_ref_type = v; }
+                }
+                "context_ref_id" => {
+                    if let Ok(v) = serde_json::from_value(value) { self.context_ref_id = v; }
                 }
                 "status" => {
                     if let Ok(v) = serde_json::from_value(value) { self.status = v; }
@@ -272,8 +311,10 @@ impl backbone_orm::EntityRepoMeta for Message {
         let mut m = std::collections::HashMap::new();
         m.insert("id".to_string(), "uuid".to_string());
         m.insert("thread_id".to_string(), "uuid".to_string());
+        m.insert("context_ref_id".to_string(), "uuid".to_string());
         m.insert("direction".to_string(), "direction".to_string());
         m.insert("channel".to_string(), "channel".to_string());
+        m.insert("kind".to_string(), "message_kind".to_string());
         m.insert("status".to_string(), "message_status".to_string());
         m.insert("occurred_at".to_string(), "timestamptz".to_string());
         m
@@ -299,6 +340,10 @@ pub struct MessageBuilder {
     address_from: Option<String>,
     address_to: Option<String>,
     body: Option<String>,
+    kind: Option<MessageKind>,
+    payload: Option<serde_json::Value>,
+    context_ref_type: Option<String>,
+    context_ref_id: Option<Uuid>,
     status: Option<MessageStatus>,
     failure_reason: Option<String>,
     occurred_at: Option<DateTime<Utc>>,
@@ -347,6 +392,30 @@ impl MessageBuilder {
         self
     }
 
+    /// Set the kind field (default: `MessageKind::default()`)
+    pub fn kind(mut self, value: MessageKind) -> Self {
+        self.kind = Some(value);
+        self
+    }
+
+    /// Set the payload field (optional)
+    pub fn payload(mut self, value: serde_json::Value) -> Self {
+        self.payload = Some(value);
+        self
+    }
+
+    /// Set the context_ref_type field (optional)
+    pub fn context_ref_type(mut self, value: String) -> Self {
+        self.context_ref_type = Some(value);
+        self
+    }
+
+    /// Set the context_ref_id field (optional)
+    pub fn context_ref_id(mut self, value: Uuid) -> Self {
+        self.context_ref_id = Some(value);
+        self
+    }
+
     /// Set the status field (default: `MessageStatus::default()`)
     pub fn status(mut self, value: MessageStatus) -> Self {
         self.status = Some(value);
@@ -383,6 +452,10 @@ impl MessageBuilder {
             address_from: self.address_from,
             address_to: self.address_to,
             body,
+            kind: self.kind.unwrap_or_default(),
+            payload: self.payload,
+            context_ref_type: self.context_ref_type,
+            context_ref_id: self.context_ref_id,
             status: self.status.unwrap_or_default(),
             failure_reason: self.failure_reason,
             occurred_at: self.occurred_at.unwrap_or(Utc::now()),
@@ -390,3 +463,8 @@ impl MessageBuilder {
         })
     }
 }
+
+// This file's extension (hand-written; ADR-0031).
+#[path = "message.ext.rs"]
+mod message_ext;
+pub use message_ext::*;

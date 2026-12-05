@@ -5,6 +5,7 @@
 pub mod message;
 pub mod thread;
 pub mod direction;
+pub mod message_kind;
 pub mod message_status;
 pub mod channel;
 pub mod thread_status;
@@ -17,6 +18,7 @@ pub use thread::Thread;
 pub use thread::ThreadBuilder;
 pub use thread::ThreadId;
 pub use direction::Direction;
+pub use message_kind::MessageKind;
 pub use message_status::MessageStatus;
 pub use channel::Channel;
 pub use thread_status::ThreadStatus;
@@ -140,3 +142,6 @@ impl AuditMetadata {
         self.deleted_at.is_none()
     }
 }
+
+// This directory's extension (hand-written; ADR-0031).
+include!("mod.ext.rs");

@@ -82,9 +82,25 @@ impl backbone_core::write_guard::WriteGuard<Message> for MessageRowRules {
         if (create || (update && r::changed(old.as_ref(), row, &["body"]))) && !r::holds(&r::le(r::length(r::field(row, "body")), r::Val::Num(4000.0_f64))) {
             refuse.push(Violation::new("body", "max_length", "body must be at most 4000 characters").with_param("max", 4000_i64));
         }
+        // `context_ref_type_max_length` (@length(max=60) on Message.context_ref_type)
+        if (create || (update && r::changed(old.as_ref(), row, &["context_ref_type"]))) && !r::holds(&r::le(r::length(r::field(row, "context_ref_type")), r::Val::Num(60.0_f64))) {
+            refuse.push(Violation::new("context_ref_type", "max_length", "context_ref_type must be at most 60 characters").with_param("max", 60_i64));
+        }
         // `failure_reason_max_length` (@length(max=300) on Message.failure_reason)
         if (create || (update && r::changed(old.as_ref(), row, &["failure_reason"]))) && !r::holds(&r::le(r::length(r::field(row, "failure_reason")), r::Val::Num(300.0_f64))) {
             refuse.push(Violation::new("failure_reason", "max_length", "failure_reason must be at most 300 characters").with_param("max", 300_i64));
+        }
+        // `text_message_has_no_payload` (message.hook.yaml:18)
+        if (create || update) && !r::holds(&r::or(r::ne(r::field(row, "kind"), r::text("text")), r::Val::Bool(row.get("payload").map_or(true, |v| v.is_null())))) {
+            refuse.push(Violation::new("kind", "payload_not_allowed", "breaks the rule `text_message_has_no_payload`: kind != 'text' || payload == null"));
+        }
+        // `rich_message_has_payload` (message.hook.yaml:26)
+        if (create || update) && !r::holds(&r::or(r::eq(r::field(row, "kind"), r::text("text")), r::Val::Bool(!row.get("payload").map_or(true, |v| v.is_null())))) {
+            refuse.push(Violation::new("kind", "payload_required", "breaks the rule `rich_message_has_payload`: kind == 'text' || payload != null"));
+        }
+        // `context_ref_is_whole` (message.hook.yaml:34)
+        if (create || update) && !r::holds(&r::eq(r::is_null(r::field(row, "context_ref_type")), r::is_null(r::field(row, "context_ref_id")))) {
+            refuse.push(Violation::new("context_ref_type", "context_ref_incomplete", "breaks the rule `context_ref_is_whole`: (context_ref_type == null) == (context_ref_id == null)"));
         }
         GuardOutcome { refuse, shadow }
     }

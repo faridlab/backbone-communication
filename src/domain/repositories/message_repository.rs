@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use anyhow::Result;
 use uuid::Uuid;
 
-use crate::domain::entity::{Message, Channel, Direction, MessageStatus};
+use crate::domain::entity::{Message, Channel, Direction, MessageKind, MessageStatus};
 
 /// Pagination parameters for list queries
 #[derive(Debug, Clone, Default)]
@@ -51,6 +51,9 @@ pub struct MessageFilter {
     pub address_from: Option<String>,
     pub address_to: Option<String>,
     pub body: Option<String>,
+    pub kind: Option<MessageKind>,
+    pub context_ref_type: Option<String>,
+    pub context_ref_id: Option<Uuid>,
     pub status: Option<MessageStatus>,
     pub failure_reason: Option<String>,
 }
@@ -58,7 +61,7 @@ pub struct MessageFilter {
 impl MessageFilter {
     /// Check if any filter is set
     pub fn has_filters(&self) -> bool {
-        self.thread_id.is_some() || self.direction.is_some() || self.channel.is_some() || self.external_id.is_some() || self.address_from.is_some() || self.address_to.is_some() || self.body.is_some() || self.status.is_some() || self.failure_reason.is_some()
+        self.thread_id.is_some() || self.direction.is_some() || self.channel.is_some() || self.external_id.is_some() || self.address_from.is_some() || self.address_to.is_some() || self.body.is_some() || self.kind.is_some() || self.context_ref_type.is_some() || self.context_ref_id.is_some() || self.status.is_some() || self.failure_reason.is_some()
     }
 }
 
