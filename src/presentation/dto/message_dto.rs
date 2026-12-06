@@ -17,6 +17,7 @@ use crate::domain::entity::Message;
 use crate::domain::entity::AuditMetadata;
 use crate::domain::entity::Channel;
 use crate::domain::entity::Direction;
+use crate::domain::entity::MessageKind;
 use crate::domain::entity::MessageStatus;
 
 // =============================================================================
@@ -44,6 +45,14 @@ pub struct CreateMessageDto {
     pub address_to: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "example"))]
     pub body: String,
+    #[serde(default = "default_create_message_kind")]
+    pub kind: MessageKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "context_ref_type")]
+    pub context_ref_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "context_ref_id")]
+    pub context_ref_id: Option<Uuid>,
     #[serde(default = "default_create_message_status")]
     pub status: MessageStatus,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "failure_reason")]
@@ -51,6 +60,10 @@ pub struct CreateMessageDto {
     #[cfg_attr(feature = "openapi", schema(example = "2024-01-01T00:00:00Z"))]
     #[serde(default = "default_create_message_occurred_at", alias = "occurred_at")]
     pub occurred_at: DateTime<Utc>,
+}
+
+fn default_create_message_kind() -> MessageKind {
+    MessageKind::Text
 }
 
 fn default_create_message_status() -> MessageStatus {
@@ -86,6 +99,13 @@ pub struct UpdateMessageDto {
     pub address_to: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "example"))]
     pub body: String,
+    pub kind: MessageKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "context_ref_type")]
+    pub context_ref_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "context_ref_id")]
+    pub context_ref_id: Option<Uuid>,
     pub status: MessageStatus,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "failure_reason")]
     pub failure_reason: Option<String>,
@@ -123,6 +143,14 @@ pub struct PatchMessageDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MessageKind>,
+    #[serde(default, deserialize_with = "crate::presentation::dto::double_option")]
+    pub payload: Option<Option<serde_json::Value>>,
+    #[serde(default, deserialize_with = "crate::presentation::dto::double_option", alias = "context_ref_type")]
+    pub context_ref_type: Option<Option<String>>,
+    #[serde(default, deserialize_with = "crate::presentation::dto::double_option", alias = "context_ref_id")]
+    pub context_ref_id: Option<Option<Uuid>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<MessageStatus>,
     #[serde(default, deserialize_with = "crate::presentation::dto::double_option", alias = "failure_reason")]
     pub failure_reason: Option<Option<String>>,
@@ -134,7 +162,7 @@ pub struct PatchMessageDto {
 impl PatchMessageDto {
     /// Check if any field is set
     pub fn has_changes(&self) -> bool {
-        self.thread_id.is_some() || self.direction.is_some() || self.channel.is_some() || self.external_id.is_some() || self.address_from.is_some() || self.address_to.is_some() || self.body.is_some() || self.status.is_some() || self.failure_reason.is_some() || self.occurred_at.is_some()
+        self.thread_id.is_some() || self.direction.is_some() || self.channel.is_some() || self.external_id.is_some() || self.address_from.is_some() || self.address_to.is_some() || self.body.is_some() || self.kind.is_some() || self.payload.is_some() || self.context_ref_type.is_some() || self.context_ref_id.is_some() || self.status.is_some() || self.failure_reason.is_some() || self.occurred_at.is_some()
     }
 }
 
@@ -161,6 +189,10 @@ pub struct MessageResponseDto {
     pub address_to: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "example"))]
     pub body: String,
+    pub kind: MessageKind,
+    pub payload: Option<serde_json::Value>,
+    pub context_ref_type: Option<String>,
+    pub context_ref_id: Option<Uuid>,
     pub status: MessageStatus,
     pub failure_reason: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "2024-01-01T00:00:00Z"))]
@@ -243,6 +275,10 @@ impl From<Message> for MessageResponseDto {
             address_from: entity.address_from,
             address_to: entity.address_to,
             body: entity.body,
+            kind: entity.kind,
+            payload: entity.payload,
+            context_ref_type: entity.context_ref_type,
+            context_ref_id: entity.context_ref_id,
             status: entity.status,
             failure_reason: entity.failure_reason,
             occurred_at: entity.occurred_at,
@@ -275,6 +311,10 @@ impl From<CreateMessageDto> for Message {
             address_from: dto.address_from,
             address_to: dto.address_to,
             body: dto.body,
+            kind: dto.kind,
+            payload: dto.payload,
+            context_ref_type: dto.context_ref_type,
+            context_ref_id: dto.context_ref_id,
             status: dto.status,
             failure_reason: dto.failure_reason,
             occurred_at: dto.occurred_at,
@@ -294,6 +334,10 @@ impl From<&Message> for MessageResponseDto {
             address_from: entity.address_from.clone(),
             address_to: entity.address_to.clone(),
             body: entity.body.clone(),
+            kind: entity.kind.clone(),
+            payload: entity.payload.clone(),
+            context_ref_type: entity.context_ref_type.clone(),
+            context_ref_id: entity.context_ref_id.clone(),
             status: entity.status.clone(),
             failure_reason: entity.failure_reason.clone(),
             occurred_at: entity.occurred_at.clone(),
@@ -317,6 +361,10 @@ impl backbone_core::ApplyUpdateDto<UpdateMessageDto> for Message {
         self.address_from = dto.address_from;
         self.address_to = dto.address_to;
         self.body = dto.body;
+        self.kind = dto.kind;
+        self.payload = dto.payload;
+        self.context_ref_type = dto.context_ref_type;
+        self.context_ref_id = dto.context_ref_id;
         self.status = dto.status;
         self.failure_reason = dto.failure_reason;
         self.occurred_at = dto.occurred_at;

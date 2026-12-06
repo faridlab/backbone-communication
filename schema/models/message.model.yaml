@@ -43,7 +43,22 @@ models:
       body:
         type: string
         attributes: ["@required", "@length(max=4000)"]
-        description: "Message body"
+        description: "Message body: the whole text of a text message, and the readable fallback (preview, notification, a channel that cannot draw the kind) of every other kind"
+      kind:
+        type: MessageKind
+        attributes: ["@required", "@default(text)"]
+        description: "What the message is: text | card | menu | menu_reply | multi_item | quick_replies. Defaults to text, so a sender that writes only a body keeps working"
+      payload:
+        type: json?
+        description: "The structured content of a non-text kind, validated against the shape of its kind (domain::entity::message_content); always absent on a text message"
+      context_ref_type:
+        type: string?
+        attributes: ["@length(max=60)"]
+        description: "What business object the message is about (order | complaint | ...), a polymorphic logical ref; set together with context_ref_id or not at all"
+      context_ref_id:
+        type: uuid?
+        attributes: ["@exclude_from_foreign_key_check"]
+        description: "The object the message is about # logical FK keyed by context_ref_type"
       status:
         type: MessageStatus
         attributes: ["@required", "@default(received)"]
@@ -70,6 +85,10 @@ models:
         fields: [thread_id]
       - type: index
         fields: [status]
+      # "Which messages of this thread are about this order": the lookup a composing service makes
+      # when a rule depends on the object a conversation is about.
+      - type: index
+        fields: [context_ref_type, context_ref_id]
 
 enums:
   - name: Direction
@@ -80,6 +99,23 @@ enums:
         default: true
       - name: outbound
         description: "From us to the external counterpart"
+
+  - name: MessageKind
+    description: "What a message is; every kind but text carries a payload of its own shape"
+    variants:
+      - name: text
+        description: "Plain text: the body is the whole message, no payload"
+        default: true
+      - name: card
+        description: "One business object drawn as a card (an item, an order, a collection)"
+      - name: menu
+        description: "An interactive list: sections of tappable options, each with one action"
+      - name: menu_reply
+        description: "The counterpart's choice from a menu message, pointing back at it"
+      - name: multi_item
+        description: "Several items in titled sections, sent as one message"
+      - name: quick_replies
+        description: "A text with up to three short reply buttons under it"
 
   - name: MessageStatus
     description: "Message lifecycle (inbound lands 'received'; outbound flows queued→sent→delivered/failed)"

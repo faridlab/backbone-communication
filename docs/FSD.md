@@ -14,11 +14,27 @@ inbound-dedup + send-once guard (NULLs distinct, so outbound rows without a prov
   returns `InboundOutcome {thread_id, message_id, duplicate}`. Exactly-once and durable.
 - `open_thread` / `link_thread(subject_type, subject_id)` — open a thread, attach it to a lead/issue/order
 - `send_outbound(thread, to, body, &dyn ChannelPort, &dyn CommunicationEventSink)` → queued → sent(+provider
-  id)/failed; publishes `MessageFailed` on rejection
+  id)/failed; publishes `MessageFailed` on rejection. A text message: shorthand for `send_outbound_content`.
+- `send_outbound_content(thread, to, OutboundContent {body, kind, payload, context_ref}, port, sink)` → the
+  same flow for any message kind (`text | card | menu | menu_reply | multi_item | quick_replies`). The
+  payload is checked against its kind before anything is written (`validate_payload`, rules MK1, MK2, MK4);
+  a `menu_reply` must answer a live menu of the same thread with one of its options (MK5). The provider
+  gets the body, the readable fallback of every kind.
 - `mark_delivered(channel, external_id, sink)` → gated `sent → delivered`, publishes `MessageDelivered` once
 - `close_thread`
 
-Errors: `CommError {Db, NotFound, Invalid, InvalidState, ChannelRejected}`.
+Errors: `CommError {Db, NotFound, Invalid, InvalidState, ChannelRejected, Payload, ContextRef}`;
+`PayloadError::code()` / `ContextRefError::code()` give the stable error codes of
+`schema/hooks/message.hook.yaml`.
+
+## Message kinds, payloads and the context reference
+A message has a `kind` (default `text`), a `payload` (JSON, absent on text) and an optional
+`context_ref_type` + `context_ref_id` (the business object it is about: an order, a complaint). The shapes
+and limits are pure domain code in `domain::entity::message_content` (`validate_payload`,
+`check_menu_reply`, `ContextRef`), public so a composing service that writes messages with its own SQL
+checks with the same code. The database holds the coarse rules for every writer: text has no payload,
+other kinds have one (a JSON object of at most 32 KiB), and a context reference is whole. A row written
+with only `body` reads as the text message it always was.
 
 ## Seams (ports — zero normal Cargo edge to any domain module)
 - **Outbound → channel provider:** `ChannelPort` (WhatsApp Business API / email / SMS) — a composing service
