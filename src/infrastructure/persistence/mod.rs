@@ -4,20 +4,16 @@
 //!
 //! Uses backbone-orm's `DatabaseOperations<T>` trait.
 
-mod message_repository;
-mod thread_repository;
+mod entity_io;
 
 // Custom persistence modules
 
 // Re-exports
-pub use message_repository::MessageRepository;
-pub use thread_repository::ThreadRepository;
 
 // Re-export backbone-orm types
 pub use backbone_orm::repository::{
-    DatabaseOperations, PostgresRepository,
-    PaginationParams, PaginationInfo, PaginatedResult,
-    FilterParams, FilterCondition, SortParams, SortDirection,
+    DatabaseOperations, FilterCondition, FilterParams, PaginatedResult, PaginationInfo,
+    PaginationParams, PostgresRepository, SortDirection, SortParams,
 };
 
 // Re-export custom persistence types

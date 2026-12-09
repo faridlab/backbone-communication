@@ -10,14 +10,14 @@ pub use error::{ServiceError, ServiceResult};
 pub mod message_service;
 pub mod thread_service;
 
-
-pub use message_service::MessageService;
-pub use thread_service::ThreadService;
 pub use message_service::MessageRowRules;
+pub use message_service::MessageService;
 pub use thread_service::ThreadRowRules;
+pub use thread_service::ThreadService;
 
 /// A `MessageService` over `repository` with its write guard attached: the way to build it, so its writes are
 /// served only with the rules the schema declares.
+#[must_use]
 pub fn build_message_service(
     repository: std::sync::Arc<crate::infrastructure::persistence::MessageRepository>,
 ) -> MessageService {
@@ -26,6 +26,7 @@ pub fn build_message_service(
 
 /// A `ThreadService` over `repository` with its write guard attached: the way to build it, so its writes are
 /// served only with the rules the schema declares.
+#[must_use]
 pub fn build_thread_service(
     repository: std::sync::Arc<crate::infrastructure::persistence::ThreadRepository>,
 ) -> ThreadService {

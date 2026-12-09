@@ -5,6 +5,27 @@ major version is 0, a minor bump (0.x.0) can break the public API.
 
 Releases before 0.13.0 are described in their `release <version>` commit messages.
 
+## 0.15.0 - 2026-12-10
+
+Regenerated with metaphor-schema 0.45.1. The generated public API changes, hence the minor release.
+
+### Changed
+
+- `Entity::new(.., now)` takes the current time, and the builders build with `build_at(now)`, so
+  the domain no longer reads the clock.
+- The row mapping (and the enums' Postgres types) moves out of `domain` into
+  `infrastructure::persistence::entity_io`.
+- The generated handlers answer 503 `unavailable` when the database is unreachable
+  (`RepositoryError::Unavailable`) instead of a generic 500.
+- A write guard refuses a row it cannot serialise with `row_unreadable` instead of letting the
+  write through.
+- backbone-core, backbone-orm and backbone-outbox are required at 3.21.0, the first release with
+  `RepositoryError::Unavailable`.
+- `MessageRepository` and `ThreadRepository` are declared in `persistence/mod.ext.rs`, since the
+  generated index no longer declares hand-owned files. Their public paths are unchanged.
+
+No migration or seed changes.
+
 ## 0.14.0 - 2026-12-09
 
 No change to the compiled behaviour or the public API; released so this module moves with the other

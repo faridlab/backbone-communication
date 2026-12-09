@@ -1,14 +1,13 @@
 use serde::{Deserialize, Serialize};
-use sqlx::Type;
 use std::str::FromStr;
 #[cfg(feature = "openapi")]
 use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "direction", rename_all = "snake_case")]
 pub enum Direction {
+    #[default]
     Inbound,
     Outbound,
 }
@@ -29,13 +28,7 @@ impl FromStr for Direction {
         match s.to_lowercase().as_str() {
             "inbound" => Ok(Self::Inbound),
             "outbound" => Ok(Self::Outbound),
-            _ => Err(format!("Unknown Direction variant: {}", s)),
+            _ => Err(format!("Unknown Direction variant: {s}")),
         }
-    }
-}
-
-impl Default for Direction {
-    fn default() -> Self {
-        Self::Inbound
     }
 }
