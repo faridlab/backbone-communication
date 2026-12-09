@@ -1,14 +1,13 @@
 use serde::{Deserialize, Serialize};
-use sqlx::Type;
 use std::str::FromStr;
 #[cfg(feature = "openapi")]
 use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "message_kind", rename_all = "snake_case")]
 pub enum MessageKind {
+    #[default]
     Text,
     Card,
     Menu,
@@ -41,13 +40,7 @@ impl FromStr for MessageKind {
             "menu_reply" => Ok(Self::MenuReply),
             "multi_item" => Ok(Self::MultiItem),
             "quick_replies" => Ok(Self::QuickReplies),
-            _ => Err(format!("Unknown MessageKind variant: {}", s)),
+            _ => Err(format!("Unknown MessageKind variant: {s}")),
         }
-    }
-}
-
-impl Default for MessageKind {
-    fn default() -> Self {
-        Self::Text
     }
 }
