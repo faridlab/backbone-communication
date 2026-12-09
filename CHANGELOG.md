@@ -5,6 +5,16 @@ major version is 0, a minor bump (0.x.0) can break the public API.
 
 Releases before 0.13.0 are described in their `release <version>` commit messages.
 
+## 0.14.0 - 2026-12-09
+
+No change to the compiled behaviour or the public API; released so this module moves with the other
+modules of the same round.
+
+- The crate forbids unsafe code.
+- Unused example files left by the retired backbone-schema generator are removed. They were never
+  part of the module tree.
+- A Rust quality baseline is committed, so the gate fails on any new finding.
+
 ## 0.13.0 - 2026-12-06
 
 A message now has a kind, a typed payload and an optional reference to the business object it
